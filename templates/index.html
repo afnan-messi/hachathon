@@ -1,0 +1,164 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DriveSafe AI | Road Intelligence</title>
+    <!-- Load custom stylesheet securely via Django's static tag -->
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header class="header">
+        <div class="header-content">
+            <h1>DriveSafe AI</h1>
+            <p>Real-Time Road Intelligence System</p>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- Upload Section -->
+        <section class="upload-section">
+            <h2>Upload Media</h2>
+            <form action="#" method="POST" enctype="multipart/form-data" class="upload-form">
+                {% csrf_token %}
+                <div class="file-drop-area">
+                    <span class="file-message">Drag and drop an image, or click to browse</span>
+                    <input class="file-input" type="file" name="file" accept="image/*,video/*" required>
+                </div>
+                <button type="submit" class="submit-btn" id="uploadBtn">Analyze Road</button>
+            </form>
+        </section>
+
+        <!-- Output Section -->
+        <section class="output-section">
+            <h2>Analysis Output</h2>
+            <div class="results-grid">
+                
+                <!-- Left Hand Side: Image rendering -->
+                <div class="image-preview-container">
+                    <!-- Image rendering fixed: Max width 100%, height auto, object-fit contain -->
+                    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='400' viewBox='0 0 800 400'%3E%3Crect width='800' height='400' fill='%230f172a'/%3E%3Ctext x='50%25' y='50%25' font-family='sans-serif' font-size='20' fill='%2394a3b8' text-anchor='middle' dominant-baseline='middle'%3EOutput Image Preview%3C/text%3E%3C/svg%3E" 
+                         alt="Analysis Output" 
+                         class="output-image" 
+                         id="output-image">
+                </div>
+                
+                <!-- Right Hand Side: Metrics rendering -->
+                <div class="metrics-container">
+                    <div class="metric-card">
+                        <h3>Drivable Area</h3>
+                        <p class="metric-value" id="drivable-area">--%</p>
+                    </div>
+                    <div class="metric-card">
+                        <h3>Risk Score</h3>
+                        <p class="metric-value status-medium" id="risk-score">--</p>
+                    </div>
+                    <div class="metric-card">
+                        <h3>Actionable Alerts</h3>
+                        <div class="metric-value" id="alerts-list" style="font-size: 1rem; color: var(--text-secondary); line-height: 1.5;">Awaiting image...</div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const form = document.querySelector('.upload-form');
+        const fileInput = document.querySelector('.file-input');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const fileMessage = document.querySelector('.file-message');
+        
+        // Show selected file name to user
+        fileInput.addEventListener('change', () => {
+            if(fileInput.files.length > 0) {
+                fileMessage.textContent = fileInput.files[0].name;
+            }
+        });
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            if (fileInput.files.length === 0) {
+                alert("Please select an image file first.");
+                return;
+            }
+
+            const file = fileInput.files[0];
+            const formData = new FormData();
+            formData.append('file', file);
+            
+            // Get CSRF Token
+            const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+
+            // --- UI Loading State ---
+            const originalBtnText = uploadBtn.innerText;
+            uploadBtn.innerText = "Analyzing Road...";
+            uploadBtn.style.opacity = "0.7";
+            uploadBtn.disabled = true;
+
+            document.getElementById('drivable-area').innerText = '--%';
+            document.getElementById('risk-score').innerText = '...';
+            document.getElementById('risk-score').className = 'metric-value';
+            document.getElementById('alerts-list').innerHTML = 'Processing backend AI...';
+            
+            // Preview the uploaded image directly in the UI before server replies
+            const previewUrl = URL.createObjectURL(file);
+            document.getElementById('output-image').src = previewUrl;
+
+            try {
+                // Connect to Django Backend API
+                const response = await fetch('/api/predict-frame/', {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': csrfToken
+                    },
+                    body: formData
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Server returned status: ${response.status}`);
+                }
+
+                const data = await response.json();
+                
+                if (data.error) {
+                    throw new Error(data.error);
+                }
+
+                // --- UI Updating State ---
+                document.getElementById('drivable-area').innerText = `${data.drivable_area}%`;
+                
+                const riskEl = document.getElementById('risk-score');
+                riskEl.innerText = data.risk_level;
+                // Add color classes correctly based on risk level
+                riskEl.className = `metric-value status-${data.risk_level.toLowerCase()}`;
+
+                const alertsEl = document.getElementById('alerts-list');
+                alertsEl.innerHTML = ''; // Clear default logic
+                
+                if(data.alerts && data.alerts.length > 0) {
+                    data.alerts.forEach(alertText => {
+                        const alertDiv = document.createElement('div');
+                        alertDiv.innerText = `⚠️ ${alertText}`;
+                        alertsEl.appendChild(alertDiv);
+                    });
+                } else {
+                    alertsEl.innerText = "No alerts. Safe.";
+                }
+
+            } catch (err) {
+                console.error(err);
+                document.getElementById('alerts-list').innerHTML = `<span style="color:var(--risk-high)">Error: ${err.message}</span>`;
+            } finally {
+                // Reset Button
+                uploadBtn.innerText = originalBtnText;
+                uploadBtn.style.opacity = "1";
+                uploadBtn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
